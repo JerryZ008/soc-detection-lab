@@ -14,7 +14,8 @@ apt-get install -y -qq openssh-server nginx >/dev/null
 
 # Why random from the list: the brute force must be able to succeed, but no fixed password
 # for this account is ever written into the repository.
-pw=$(shuf -n1 "$ROOT/lab/weak-passwords.txt")
+# Why the second half of the list: hydra tries in order, so 15+ failures come first and 5763 (8 in 120s) always fires.
+pw=$(tail -n +16 "$ROOT/lab/weak-passwords.txt" | shuf -n1)
 id "$VICTIM_USER" &>/dev/null || useradd -m -s /bin/bash "$VICTIM_USER"
 echo "$VICTIM_USER:$pw" | chpasswd; unset pw
 

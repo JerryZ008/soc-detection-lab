@@ -34,8 +34,10 @@ sshd -T 2>/dev/null | grep -E '^(passwordauthentication|kbdinteractiveauthentica
 # Application control (E8 #1): AppArmor as the Linux equivalent
 aa-status 2>&1 | head -8 | check C1 INFO "AppArmor profiles loaded / enforcing"
 
-# Regular backups (E8 #8): look for any scheduled backup job
-bk=$( (systemctl list-timers --all --no-pager; crontab -l -u root; ls /etc/cron.*) 2>/dev/null | grep -iE 'backup|restic|borg|duplicity|rsnapshot|timeshift' )
+# Regular backups (E8 #8): look for any scheduled backup job. Why the exclusion: every Ubuntu
+# ships dpkg-db-backup.timer, which saves only the package database and is not a data backup.
+bk=$( (systemctl list-timers --all --no-pager; crontab -l -u root; ls /etc/cron.*) 2>/dev/null \
+  | grep -iE 'backup|restic|borg|duplicity|rsnapshot|timeshift' | grep -v 'dpkg-db-backup' )
 echo "${bk:-no backup job found}" | check B1 "$([[ -n "$bk" ]] && echo PASS || echo FAIL)" "scheduled backup job present"
 
 cat "$OUT"; echo "Saved: $OUT"
