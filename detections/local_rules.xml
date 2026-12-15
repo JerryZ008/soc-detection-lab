@@ -1,20 +1,17 @@
 <!--
-  Custom Wazuh detection rules - Enterprise SOC lab (trimmed / Apple-Silicon build).
+  Custom Wazuh rules for the SOC detection lab. Tested on Wazuh 4.14.7.
+  Deploy to /var/ossec/etc/rules/local_rules.xml on the manager, restart
+  wazuh-manager, then run scripts/test_rules.sh.
 
-  Deploy to: /var/ossec/etc/rules/local_rules.xml on the Wazuh manager, then:
-     systemctl restart wazuh-manager
-     /var/ossec/bin/wazuh-logtest      # feed a sample sequence to confirm a rule fires
+  Built-in rules this file depends on (ruleset/rules in the Wazuh 4.14.7 source):
+    5760  sshd: authentication failed                     level 5   (0095-sshd_rules.xml)
+    5763  sshd: brute force (8 failures / 120s, same IP)   level 10  group authentication_failures
+    5715  sshd: authentication success                     level 3   group authentication_success
+    40112 Multiple authentication failures followed by a
+          success (same IP, 240s)                          level 12  (0280-attack_rules.xml)
 
-  Rule IDs 100000-120000 are the user-reserved range. This lab uses 1001xx.
-
-  Parent rules this file builds on (Wazuh 4.14 shipped ruleset):
-     5760  = sshd: authentication failed
-     5763  = sshd: brute force trying to get access to the system   (level 10)
-     5715  = sshd: authentication success                            (level 3)
-
-  Scope note: this trimmed lab runs Linux only (Wazuh manager + Ubuntu target,
-  attacks from the manager host). Windows/AD/Sysmon detections are out of scope
-  here and intentionally omitted - see README for why (Apple M1 / 16 GB constraints).
+  The sshd decoder puts the account name in the dstuser field, so <same_user />
+  compares dstuser of the success with dstuser of the earlier failures.
 -->
 
 <group name="local,syslog,sshd,">
@@ -27,30 +24,35 @@
     <group>authentication_failed,pci_dss_10.2.4,pci_dss_10.2.5,</group>
   </rule>
 
-  <!-- =====================================================================
-       SOCLAB: Brute force FOLLOWED BY successful login = possible compromise
-       (triage/01-ssh-bruteforce.md)
+  <!-- ===================================================================
+       100101: brute force then a successful login to the SAME account.
 
-       Detection gap this closes: during the SSH brute force lab, Wazuh's shipped
-       ruleset raised the *attempts* loudly (5763 + 2502 + 5551, all level 10) but
-       the *successful* login that followed was only a level-3 5715 and produced no
-       high-severity alert - the actual compromise was near-invisible in the SIEM.
+       Built-in 40112 already raises a level-12 alert when an IP with
+       recent authentication failures logs in successfully, whatever the
+       account. This rule is a child of 40112: it only fires when the
+       account that logged in is the account that was being guessed, and
+       raises it to level 13. A login to a different account from the same
+       IP stays as 40112 (level 12) for the analyst to check.
 
-       This rule correlates:  a 5763 (brute force)  THEN  a 5715 (auth success)
-       from the SAME source IP, within 120s  ->  level 12 alert.
+       Why if_sid 40112 and if_matched_group, not if_matched_sid 5763:
+       in Wazuh 4.14, once any rule references 5763 with if_matched_sid,
+       analysisd stores 5763 events only in that rule's own list, so 40112
+       can no longer see them (src/analysisd/analysisd.c, "Copy the
+       structure to the state memory of if_matched_sid", if / else if).
+       The first version of this rule did that and silently disabled 40112.
 
-       Validated with wazuh-logtest (stateful): feeding 8+ "Failed password" lines
-       (triggers 5763) followed by an "Accepted password" line from the same srcip
-       fires rule 100101 at level 12. See triage/01 for the logtest transcript.
-       ===================================================================== -->
-  <rule id="100101" level="12" timeframe="120">
-    <if_sid>5715</if_sid>
-    <if_matched_sid>5763</if_matched_sid>
+       Tests: detections/tests/*.log, run with scripts/test_rules.sh.
+       Triage: triage/alert-001-ssh-bruteforce.md
+       =================================================================== -->
+  <rule id="100101" level="13" timeframe="240">
+    <if_sid>40112</if_sid>
+    <if_matched_group>authentication_failures</if_matched_group>
     <same_srcip />
-    <description>Brute force followed by successful login - possible compromise</description>
+    <same_user />
+    <description>sshd: brute force followed by successful login to the same account - likely compromise</description>
     <mitre>
-      <id>T1110.001</id>   <!-- Brute Force: Password Guessing -->
-      <id>T1078</id>       <!-- Valid Accounts -->
+      <id>T1110.001</id>
+      <id>T1078</id>
     </mitre>
     <group>authentication_success,soclab,</group>
   </rule>

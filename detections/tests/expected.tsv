@@ -1,0 +1,5 @@
+# sample	expected_last_rule	must_see_5763	what it tests
+01_bruteforce_then_success.log	100101	yes	true positive: same account, same IP
+02_other_user_same_ip.log	40112	yes	same_user: other account from the guessing IP stays at built-in 40112
+03_same_user_other_ip.log	5715	yes	same_srcip: guessed account logs in from another IP
+04_key_logins_no_failures.log	5715	no	volume alone: 10 key logins, no failures, no high alert
